@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My Cards</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="claude:search" content="A dark, phone-sized wallet-style home screen with a top card and a large lower panel. Tap each one to add a picture from your gallery, which is saved in the browser. Works as a personal card display.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#202123">
+<style>
+:root{color-scheme:dark;--bg:#202123;--card:#2d2f33;--text:#e3e3e6;--accent:#a8c7fa;--on:#0b2f66;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font:500 15px Roboto,system-ui,sans-serif;display:flex;justify-content:center;overflow:hidden}
+main{--u:min(100vw / 1080,(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) / 2150);--u:min(100vw / 1080,(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) / 2150);position:relative;width:calc(1080*var(--u));height:calc(2150*var(--u))}
+.abs{position:absolute}
+button{font:inherit;border:0;padding:0;cursor:pointer;color:inherit}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.logo{left:calc(64*var(--u));top:calc(39*var(--u));width:calc(92*var(--u));height:calc(80*var(--u));background:none}
+.logo svg,.me svg{width:100%;height:100%;display:block}
+.logo span,.logo img{display:block;width:100%;height:100%;object-fit:contain}
+.logo span[hidden],.logo img[hidden]{display:none}
+#editLogo{left:calc(49*var(--u));right:auto;top:calc(130*var(--u))}
+main{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+main img{pointer-events:none}
+.me{right:calc(66*var(--u));top:calc(33*var(--u));width:calc(91*var(--u));height:calc(91*var(--u));border-radius:50%;background:none}
+.spot{position:absolute;border-radius:calc(36*var(--u));background:var(--card);overflow:hidden;transition:transform .2s cubic-bezier(.2,0,0,1);box-shadow:0 calc(6*var(--u)) calc(24*var(--u)) #0007}
+.spot:active{transform:scale(.985)}
+#top{left:calc(61*var(--u));top:calc(196*var(--u));width:calc(958*var(--u));height:calc(604*var(--u))}
+#big{left:calc(49*var(--u));top:calc(681*var(--u));width:calc(979*var(--u));height:calc(1402*var(--u))}
+.spot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.spot img[hidden],.spot span[hidden],.edit[hidden]{display:none}
+.spot span{position:absolute;left:0;right:0;top:45%}
+#top span{top:34%}
+.edit{position:absolute;display:flex;gap:8px;right:calc(80*var(--u));z-index:2}
+.edit button{background:var(--accent);color:var(--on);border-radius:99px;padding:10px 18px}
+#editTop{top:calc(230*var(--u))}
+#editBig{top:calc(715*var(--u))}
+#msg{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));background:#e3e3e6;color:#202123;padding:14px 16px;border-radius:12px;z-index:3}
+#msg:empty{display:none}
+@media (prefers-reduced-motion:reduce){.spot{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <button class="abs logo" id="logo" aria-label="Logo picture"><img alt="Your logo" hidden><span><svg viewBox="0 0 92 80"><rect x="4" y="4" width="70" height="52" rx="14" fill="#7c6cf2"/><rect x="18" y="24" width="70" height="52" rx="14" fill="#38c6b4"/></svg></span></button>
+  <button class="abs me" id="me" aria-label="Profile">
+    <svg viewBox="0 0 90 90"><circle cx="45" cy="45" r="45" fill="#a8c7fa"/><circle cx="45" cy="35" r="15" fill="#3f6fd1"/><path d="M17 76c2-30 54-30 56 0-16 14-40 14-56 0z" fill="#3f6fd1"/></svg>
+  </button>
+  <button class="spot" id="top" aria-label="Card picture"><img alt="Your card" hidden><span>Add card picture</span></button>
+  <button class="spot" id="big" aria-label="Bottom picture"><img alt="Your bottom picture" hidden><span>Add bottom picture</span></button>
+  <div class="edit" id="editLogo" hidden><button data-pick="logo">Change</button><button data-remove="logo">Remove</button></div>
+  <div class="edit" id="editTop" hidden><button data-pick="top">Change</button><button data-remove="top">Remove</button></div>
+  <div class="edit" id="editBig" hidden><button data-pick="big">Change</button><button data-remove="big">Remove</button></div>
+</main>
+<input type="file" id="file" accept="image/*" hidden>
+<div id="msg" role="status"></div>
+<script>
+const $ = id => document.getElementById(id);
+const ids = ['logo','top','big'], has = {}, urls = {};
+let target, editing = null, timer, hold, held = false;
+function say(t){ $('msg').textContent = t; clearTimeout(timer); timer = setTimeout(()=>$('msg').textContent='',5000); }
+const db = new Promise((ok,no)=>{
+  try{
+    const r = indexedDB.open('my-cards',1);
+    r.onupgradeneeded = ()=>r.result.createObjectStore('pics');
+    r.onsuccess = ()=>ok(r.result);
+    r.onerror = ()=>no(r.error);
+  }catch(e){ no(e); }
+});
+db.catch(()=>{});
+async function store(mode, fn){
+  const d = await db;
+  return new Promise((ok,no)=>{
+    const t = d.transaction('pics',mode), r = fn(t.objectStore('pics'));
+    t.oncomplete = ()=>ok(r.result);
+    t.onerror = t.onabort = ()=>no(t.error);
+  });
+}
+function show(id, blob){
+  const b = $(id), img = b.querySelector('img');
+  if(urls[id]) URL.revokeObjectURL(urls[id]);
+  has[id] = !!blob;
+  urls[id] = blob ? URL.createObjectURL(blob) : null;
+  if(blob) img.src = urls[id]; else img.removeAttribute('src');
+  img.hidden = !blob;
+  b.querySelector('span').hidden = !!blob;
+  controls();
+}
+function controls(){
+  $('editLogo').hidden = !(editing === 'logo' && has.logo);
+  $('editTop').hidden = !(editing === 'top' && has.top);
+  $('editBig').hidden = !(editing === 'big' && has.big);
+}
+function pick(id){ editing = null; controls(); target = id; $('file').value = ''; $('file').click(); }
+async function shrink(file){
+  const url = URL.createObjectURL(file), img = new Image();
+  try{
+    img.src = url; await img.decode();
+    const s = Math.min(1, 2000 / Math.max(img.width,img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width*s); c.height = Math.round(img.height*s);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    return await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(),'image/webp',.92));
+  } finally { URL.revokeObjectURL(url); }
+}
+$('file').onchange = async e => {
+  const f = e.target.files[0], id = target;
+  if(!f) return;
+  let blob;
+  try{ blob = await shrink(f); }catch{ return say('That picture couldn’t be opened. Try a JPG or PNG.'); }
+  show(id, blob);
+  try{ await store('readwrite', s=>s.put(blob,id)); }
+  catch{ say('The picture is showing, but this browser couldn’t save it.'); }
+};
+const cancel = ()=>clearTimeout(hold);
+ids.forEach(id => {
+  const b = $(id);
+  let x, y;
+  b.onpointerdown = e => {
+    held = false; x = e.clientX; y = e.clientY; cancel();
+    hold = setTimeout(()=>{ if(has[id]){ held = true; editing = id; controls(); } }, 800);
+  };
+  b.onpointermove = e => { if(Math.hypot(e.clientX-x, e.clientY-y) > 10) cancel(); };
+  b.onpointerup = b.onpointercancel = b.onpointerleave = cancel;
+  b.oncontextmenu = e => e.preventDefault();
+  b.onclick = e => {
+    if(!has[id]) pick(id);
+    else if(e.detail === 0){ editing = id; controls(); }
+  };
+});
+document.addEventListener('pointerdown', e => {
+  if(editing && !e.target.closest('.edit')){ editing = null; controls(); }
+}, true);
+document.querySelectorAll('[data-pick]').forEach(b => b.onclick = ()=>pick(b.dataset.pick));
+document.querySelectorAll('[data-remove]').forEach(b => b.onclick = async ()=>{
+  const id = b.dataset.remove;
+  try{ await store('readwrite', s=>s.delete(id)); show(id,null); }
+  catch{ say('The picture couldn’t be removed.'); }
+});
+ids.forEach(async id => {
+  try{ const b = await store('readonly', s=>s.get(id)); if(b && !has[id]) show(id,b); }
+  catch{ say('Saved pictures couldn’t be loaded in this browser.'); }
+});
+</script>
+<script>
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
+</script>
+</body>
+</html>
