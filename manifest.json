@@ -1,6 +1,6 @@
 {
- "name": "My Cards",
- "short_name": "My Cards",
+ "name": "Wallet",
+ "short_name": "Wallet",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
